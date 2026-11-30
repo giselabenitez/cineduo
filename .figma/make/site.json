@@ -1,0 +1,10 @@
+{
+  "description": "Ayuda a parejas a encontrar películas que ambos quieran ver, combinando sus preferencias y filtros para descubrir opciones compatibles en streaming.",
+  "robots": {
+    "index": false
+  },
+  "accessibility": {
+    "addBypassLinks": false,
+    "ignoreReducedMotion": false
+  }
+}

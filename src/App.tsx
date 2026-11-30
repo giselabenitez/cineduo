@@ -1,0 +1,453 @@
+import { useEffect, useMemo, useState } from 'react'
+
+type Preferences = {
+  liked: number[]
+  vetoed: number[]
+  yearMin: number
+  yearMax: number
+  score: number
+  providers: number[]
+}
+
+type Movie = {
+  id: number
+  title: string
+  release_date?: string
+  vote_average: number
+  overview: string
+  poster_path?: string
+  genre_ids: number[]
+}
+
+const GENRES = [
+  [28, 'Acción'],
+  [12, 'Aventura'],
+  [16, 'Animación'],
+  [35, 'Comedia'],
+  [80, 'Crimen'],
+  [99, 'Documental'],
+  [18, 'Drama'],
+  [10751, 'Familiar'],
+  [14, 'Fantasía'],
+  [36, 'Historia'],
+  [27, 'Terror'],
+  [10402, 'Música'],
+  [9648, 'Misterio'],
+  [10749, 'Romance'],
+  [878, 'Ciencia ficción'],
+  [53, 'Suspense'],
+  [10752, 'Bélica'],
+  [37, 'Western'],
+] as const
+
+const PROVIDERS = [
+  [8, 'Netflix', '#e50914', 'N'],
+  [337, 'Disney+', '#113ccf', 'D+'],
+  [119, 'Prime Video', '#19a3db', 'P'],
+  [1899, 'Max', '#6038ff', 'M'],
+  [2, 'Apple TV', '#f4f4f4', 'A'],
+  [531, 'Paramount+', '#176bea', 'P+'],
+] as const
+
+const COUNTRIES = [
+  ['AR', 'Argentina'],
+  ['ES', 'España'],
+  ['MX', 'México'],
+  ['CL', 'Chile'],
+  ['CO', 'Colombia'],
+  ['UY', 'Uruguay'],
+  ['US', 'Estados Unidos'],
+] as const
+
+const initialPreferences: Preferences = {
+  liked: [],
+  vetoed: [],
+  yearMin: 1980,
+  yearMax: new Date().getFullYear(),
+  score: 6,
+  providers: [],
+}
+
+const steps = ['Géneros', 'Vetos', 'Años', 'Puntaje', 'Plataformas']
+
+function Icon({ name, size = 20 }: { name: 'arrow' | 'link' | 'shuffle' | 'star' | 'check' | 'back'; size?: number }) {
+  const paths = {
+    arrow: <><path d="M5 12h14M13 6l6 6-6 6" /></>,
+    back: <><path d="M19 12H5M11 18l-6-6 6-6" /></>,
+    link: <><path d="M10 13a5 5 0 0 0 7.1.1l2-2a5 5 0 0 0-7.1-7.1l-1.1 1.1M14 11a5 5 0 0 0-7.1-.1l-2 2A5 5 0 0 0 12 20l1.1-1.1" /></>,
+    shuffle: <><path d="M16 3h5v5M4 20l16-16M21 16v5h-5M15 15l5 5M4 4l5 5" /></>,
+    star: <path d="m12 2 3 6.1 6.7 1-4.8 4.7 1.1 6.7-6-3.2-6 3.2 1.1-6.7-4.8-4.7 6.7-1L12 2Z" />,
+    check: <path d="m5 12 4 4L19 6" />,
+  }
+  return <svg width={size} height={size} viewBox="0 0 24 24" fill={name === 'star' ? 'currentColor' : 'none'} stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{paths[name]}</svg>
+}
+
+function encodePreferences(value: Preferences) {
+  return btoa(encodeURIComponent(JSON.stringify(value)))
+}
+
+function decodePreferences(value: string | null): Preferences | null {
+  if (!value) return null
+  try {
+    const parsed = JSON.parse(decodeURIComponent(atob(value)))
+    return { ...initialPreferences, ...parsed }
+  } catch {
+    return null
+  }
+}
+
+function Progress({ step, partner }: { step: number; partner: 'A' | 'B' }) {
+  return (
+    <header className="progress-wrap">
+      <div className="brand-small"><span className="brand-mark">M</span><span>Media naranja</span></div>
+      <div className="progress-meta"><span>Persona {partner}</span><span>{step + 1} de {steps.length}</span></div>
+      <div className="progress-track"><span style={{ width: `${((step + 1) / steps.length) * 100}%` }} /></div>
+    </header>
+  )
+}
+
+function Chip({ selected, disabled, onClick, children, veto }: { selected: boolean; disabled?: boolean; onClick: () => void; children: React.ReactNode; veto?: boolean }) {
+  return (
+    <button className={`chip ${selected ? (veto ? 'selected-veto' : 'selected') : ''}`} disabled={disabled} onClick={onClick}>
+      {selected && <Icon name={veto ? 'check' : 'star'} size={15} />}{children}
+    </button>
+  )
+}
+
+function PreferenceFlow({ partner, initial, onComplete }: { partner: 'A' | 'B'; initial?: Preferences; onComplete: (p: Preferences) => void }) {
+  const [step, setStep] = useState(0)
+  const [prefs, setPrefs] = useState<Preferences>(initial ?? initialPreferences)
+  const [error, setError] = useState('')
+
+  const toggle = (field: 'liked' | 'vetoed' | 'providers', id: number) => {
+    setError('')
+    setPrefs(current => ({
+      ...current,
+      [field]: current[field].includes(id) ? current[field].filter(item => item !== id) : [...current[field], id],
+    }))
+  }
+
+  const allProvidersSelected = prefs.providers.length === PROVIDERS.length
+  const toggleAllProviders = () => {
+    setPrefs(current => ({
+      ...current,
+      providers: current.providers.length === PROVIDERS.length ? [] : PROVIDERS.map(([id]) => id),
+    }))
+  }
+
+  const next = () => {
+    if (step === 0 && (prefs.liked.length < 3 || prefs.liked.length > 5)) {
+      setError('Elige entre 3 y 5 géneros para continuar.')
+      return
+    }
+    setError('')
+    if (step === steps.length - 1) onComplete(prefs)
+    else setStep(s => s + 1)
+  }
+
+  return (
+    <main className="flow-shell">
+      <Progress step={step} partner={partner} />
+      <section className="step-card" key={step}>
+        {step === 0 && <>
+          <p className="step-kicker">Empecemos por lo bueno</p>
+          <h1>¿Qué te apetece ver?</h1>
+          <p className="step-copy">Elige de 3 a 5 géneros. No hace falta que tu pareja elija los mismos.</p>
+          <div className="counter">{prefs.liked.length} de 3–5 elegidos</div>
+          <div className="chips">
+            {GENRES.map(([id, label]) => <Chip key={id} selected={prefs.liked.includes(id)} disabled={!prefs.liked.includes(id) && prefs.liked.length === 5} onClick={() => toggle('liked', id)}>{label}</Chip>)}
+          </div>
+        </>}
+        {step === 1 && <>
+          <p className="step-kicker">Límites claros</p>
+          <h1>¿Qué no quieres ver?</h1>
+          <p className="step-copy">Opcional. Si cualquiera lo veta, queda fuera de los resultados.</p>
+          <div className="chips">
+            {GENRES.map(([id, label]) => <Chip key={id} veto selected={prefs.vetoed.includes(id)} disabled={prefs.liked.includes(id)} onClick={() => toggle('vetoed', id)}>{label}</Chip>)}
+          </div>
+          <p className="small-note">Los géneros que ya elegiste aparecen bloqueados.</p>
+        </>}
+        {step === 2 && <>
+          <p className="step-kicker">Una época para esta noche</p>
+          <h1>¿De qué años?</h1>
+          <p className="step-copy">Buscaremos dentro del rango que coincida con el de tu pareja.</p>
+          <div className="range-values"><strong>{prefs.yearMin}</strong><span>hasta</span><strong>{prefs.yearMax}</strong></div>
+          <div className="dual-range">
+            <div className="range-line" />
+            <div className="range-fill" style={{ left: `${((prefs.yearMin - 1950) / (new Date().getFullYear() - 1950)) * 100}%`, right: `${100 - ((prefs.yearMax - 1950) / (new Date().getFullYear() - 1950)) * 100}%` }} />
+            <input aria-label="Año mínimo" type="range" min="1950" max={new Date().getFullYear()} value={prefs.yearMin} onChange={e => setPrefs({ ...prefs, yearMin: Math.min(Number(e.target.value), prefs.yearMax - 1) })} />
+            <input aria-label="Año máximo" type="range" min="1950" max={new Date().getFullYear()} value={prefs.yearMax} onChange={e => setPrefs({ ...prefs, yearMax: Math.max(Number(e.target.value), prefs.yearMin + 1) })} />
+          </div>
+          <div className="range-ends"><span>1950</span><span>{new Date().getFullYear()}</span></div>
+        </>}
+        {step === 3 && <>
+          <p className="step-kicker">El listón</p>
+          <h1>¿Puntaje mínimo?</h1>
+          <p className="step-copy">Usaremos el puntaje mínimo más exigente de los dos.</p>
+          <div className="score-display"><Icon name="star" size={28} /><strong>{prefs.score.toFixed(1)}</strong><span>/ 10</span></div>
+          <input className="single-range" aria-label="Puntaje mínimo" type="range" min="0" max="10" step=".5" value={prefs.score} onChange={e => setPrefs({ ...prefs, score: Number(e.target.value) })} />
+          <div className="range-ends"><span>Cualquiera</span><span>Obra maestra</span></div>
+        </>}
+        {step === 4 && <>
+          <p className="step-kicker">Dónde verla</p>
+          <h1>¿Qué plataformas tienes?</h1>
+          <p className="step-copy">Es opcional. Uniremos las plataformas disponibles entre ambos.</p>
+          <div className="providers">
+            <button className={`provider provider-all ${allProvidersSelected ? 'selected' : ''}`} onClick={toggleAllProviders}>
+              <span className="provider-logo provider-all-icon"><Icon name="check" size={18} /></span>
+              <span>Todas</span>
+              <span className="provider-check">{allProvidersSelected && <Icon name="check" size={16} />}</span>
+            </button>
+            {PROVIDERS.map(([id, name, color, initial]) => (
+              <button key={id} className={`provider ${prefs.providers.includes(id) ? 'selected' : ''}`} onClick={() => toggle('providers', id)}>
+                <span className="provider-logo" style={{ background: color, color: id === 2 ? '#050507' : 'white' }}>{initial}</span>
+                <span>{name}</span>
+                <span className="provider-check">{prefs.providers.includes(id) && <Icon name="check" size={16} />}</span>
+              </button>
+            ))}
+          </div>
+          <p className="platform-help">Si elegís Todas, no filtramos por plataforma.</p>
+        </>}
+        {error && <p className="error-message">{error}</p>}
+      </section>
+      <footer className="flow-actions">
+        {step > 0 && <button className="back-button" onClick={() => { setStep(s => s - 1); setError('') }} aria-label="Volver"><Icon name="back" /></button>}
+        <button className="primary-button" onClick={next}>{step === steps.length - 1 ? (partner === 'A' ? 'Crear enlace' : 'Ver coincidencias') : 'Continuar'}<Icon name="arrow" /></button>
+      </footer>
+    </main>
+  )
+}
+
+function MovieCard({ movie, position, featured }: { movie: Movie; position: number; featured?: boolean }) {
+  const genres = movie.genre_ids.map(id => GENRES.find(g => g[0] === id)?.[1]).filter(Boolean).slice(0, 3)
+  return (
+    <article className={`movie-card ${featured ? 'featured' : ''}`}>
+      <div className="poster-wrap">
+        {movie.poster_path ? <img src={`https://image.tmdb.org/t/p/w500${movie.poster_path}`} alt={`Póster de ${movie.title}`} /> : <div className="poster-fallback">Sin póster</div>}
+        <span className="position">{String(position).padStart(2, '0')}</span>
+      </div>
+      <div className="movie-info">
+        {featured && <span className="surprise-label">La elección de esta noche</span>}
+        <div className="movie-heading"><h2>{movie.title}</h2><span className="rating"><Icon name="star" size={14} />{movie.vote_average.toFixed(1)}</span></div>
+        <div className="movie-meta"><span>{movie.release_date?.slice(0, 4) || '—'}</span>{genres.map(genre => <span key={genre}>{genre}</span>)}</div>
+        <p>{movie.overview || 'TMDB no dispone de una sinopsis en español para esta película.'}</p>
+      </div>
+    </article>
+  )
+}
+
+function Results({ a, b, onAdjust }: { a: Preferences; b: Preferences; onAdjust: () => void }) {
+  const [movies, setMovies] = useState<Movie[]>([])
+  const [loading, setLoading] = useState(true)
+  const [apiError, setApiError] = useState('')
+  const [count, setCount] = useState(3)
+  const [surprise, setSurprise] = useState<Movie | null>(null)
+  const [region, setRegion] = useState('AR')
+
+  const combined = useMemo(() => {
+    const providerIds = PROVIDERS.map(([id]) => id)
+    const unrestricted = (selection: number[]) => selection.length === 0 || providerIds.every(id => selection.includes(id))
+    const aProviders = unrestricted(a.providers) ? null : a.providers
+    const bProviders = unrestricted(b.providers) ? null : b.providers
+    const providers = aProviders && bProviders
+      ? aProviders.filter(id => bProviders.includes(id))
+      : (aProviders ?? bProviders ?? [])
+
+    return {
+      vetoed: [...new Set([...a.vetoed, ...b.vetoed])],
+      liked: [...new Set([...a.liked, ...b.liked])],
+      yearMin: Math.max(a.yearMin, b.yearMin),
+      yearMax: Math.min(a.yearMax, b.yearMax),
+      score: Math.max(a.score, b.score),
+      providers,
+      providerConflict: Boolean(aProviders && bProviders && providers.length === 0),
+    }
+  }, [a, b])
+
+  useEffect(() => {
+    if (combined.yearMin > combined.yearMax || combined.providerConflict) { setLoading(false); return }
+    setLoading(true)
+    setApiError('')
+    setSurprise(null)
+    const key = import.meta.env.VITE_TMDB_API_KEY
+    if (!key) {
+      setApiError('Falta configurar la clave de TMDB para buscar películas.')
+      setLoading(false)
+      return
+    }
+    const params = new URLSearchParams({
+      api_key: key,
+      language: 'es-ES',
+      region,
+      watch_region: region,
+      sort_by: 'popularity.desc',
+      'primary_release_date.gte': `${combined.yearMin}-01-01`,
+      'primary_release_date.lte': `${combined.yearMax}-12-31`,
+      'vote_average.gte': String(combined.score),
+      'vote_count.gte': '100',
+      with_genres: combined.liked.join('|'),
+      without_genres: combined.vetoed.join(','),
+      include_adult: 'false',
+      page: '1',
+    })
+    if (combined.providers.length) {
+      params.set('with_watch_providers', combined.providers.join('|'))
+    }
+
+    fetch(`https://api.themoviedb.org/3/discover/movie?${params}`)
+      .then(response => {
+        if (!response.ok) throw new Error('No se pudo consultar TMDB')
+        return response.json()
+      })
+      .then(data => {
+        const ranked = (data.results as Movie[]).sort((x, y) => {
+          const xScore = x.genre_ids.filter(id => a.liked.includes(id)).length + x.genre_ids.filter(id => b.liked.includes(id)).length
+          const yScore = y.genre_ids.filter(id => a.liked.includes(id)).length + y.genre_ids.filter(id => b.liked.includes(id)).length
+          return yScore - xScore || y.vote_average - x.vote_average
+        })
+        setMovies(ranked)
+      })
+      .catch(() => setApiError('No pudimos conectar con TMDB. Revisa la conexión e inténtalo de nuevo.'))
+      .finally(() => setLoading(false))
+  }, [a, b, combined, region])
+
+  if (combined.yearMin > combined.yearMax) return (
+    <main className="status-page">
+      <div className="status-icon">!</div>
+      <p className="step-kicker">Los años no coinciden</p>
+      <h1>Vuestras épocas no se cruzan</h1>
+      <p>La persona A eligió {a.yearMin}–{a.yearMax} y tú {b.yearMin}–{b.yearMax}. Ajusta tu rango para que compartan al menos un año.</p>
+      <button className="primary-button" onClick={onAdjust}>Ajustar mis años<Icon name="arrow" /></button>
+    </main>
+  )
+
+  if (combined.providerConflict) return (
+    <main className="status-page">
+      <div className="status-icon">!</div>
+      <p className="step-kicker">Las plataformas no coinciden</p>
+      <h1>No tienen una plataforma en común</h1>
+      <p>Para encontrar películas disponibles para ambos, vuelve atrás y elige “Todas” o suma alguna plataforma compartida.</p>
+      <button className="primary-button" onClick={onAdjust}>Ampliar plataformas<Icon name="arrow" /></button>
+    </main>
+  )
+
+  if (loading) return <main className="loading-page"><div className="reel-loader"><span /><span /><span /></div><h1>Buscando el punto medio…</h1><p>Cruzando gustos sin revelar secretos.</p></main>
+
+  return (
+    <main className="results-page">
+      <header className="results-header">
+        <div className="brand-small"><span className="brand-mark">M</span><span>Media naranja</span></div>
+        <p className="step-kicker">Ya hay plan</p>
+        <h1>{movies.length ? `${movies.length} películas encajan` : 'Ninguna encaja todavía'}</h1>
+        <p>{movies.length ? `Entre ${combined.yearMin} y ${combined.yearMax}, con ${combined.score.toFixed(1)} o más.` : 'Los filtros juntos han quedado demasiado estrechos.'}</p>
+        <label className="region-selector header-region-selector">
+          <span>Disponibilidad en</span>
+          <select value={region} onChange={event => setRegion(event.target.value)} aria-label="País para disponibilidad de streaming">
+            {COUNTRIES.map(([code, name]) => <option key={code} value={code}>{name}</option>)}
+          </select>
+        </label>
+      </header>
+
+      {apiError && <div className="empty-state"><h2>No pudimos buscar</h2><p>{apiError}</p></div>}
+      {!apiError && movies.length === 0 && <div className="empty-state"><h2>Prueben abriendo un poco el foco</h2><p>{combined.providers.length ? 'Empiecen por quitar el filtro de plataformas; suele ser el que más reduce las opciones.' : `Prueben bajando el puntaje mínimo de ${combined.score.toFixed(1)} o ampliando el rango de años.`}</p><button className="secondary-button" onClick={onAdjust}>Cambiar mis preferencias</button></div>}
+
+      {movies.length > 0 && <>
+        <div className="result-tools">
+          <div className="count-selector" aria-label="Cantidad de resultados">
+            {[1, 3, 5, 10].map(value => <button key={value} className={count === value ? 'active' : ''} onClick={() => { setCount(value); setSurprise(null) }}>{value}</button>)}
+          </div>
+          <button className="surprise-button" onClick={() => setSurprise(movies[Math.floor(Math.random() * movies.length)])}><Icon name="shuffle" />Sorpréndenos</button>
+        </div>
+        <section className="movies-list">
+          {surprise ? <MovieCard movie={surprise} position={movies.indexOf(surprise) + 1} featured /> : movies.slice(0, count).map((movie, index) => <MovieCard key={movie.id} movie={movie} position={index + 1} />)}
+        </section>
+      </>}
+
+      <footer className="tmdb-credit">
+        <div className="tmdb-logo">TMDB</div>
+        <p>Este producto utiliza la API de TMDB, pero no está respaldado ni certificado por TMDB.</p>
+      </footer>
+    </main>
+  )
+}
+
+export default function App() {
+  const shared = useMemo(() => decodePreferences(new URLSearchParams(window.location.search).get('match')), [])
+  const [mode, setMode] = useState<'home' | 'a' | 'share' | 'b' | 'results'>(shared ? 'b' : 'home')
+  const [aPrefs, setAPrefs] = useState<Preferences | null>(shared)
+  const [bPrefs, setBPrefs] = useState<Preferences | null>(null)
+  const [copied, setCopied] = useState(false)
+
+  const shareUrl = aPrefs ? `${window.location.origin}${window.location.pathname}?match=${encodePreferences(aPrefs)}` : ''
+  const copyLink = async () => {
+    await navigator.clipboard.writeText(shareUrl)
+    setCopied(true)
+    window.setTimeout(() => setCopied(false), 2000)
+  }
+  const shareLink = async () => {
+    if (navigator.share) {
+      await navigator.share({
+        title: 'Elige peli conmigo',
+        text: 'He elegido mis preferencias. Ahora te toca a ti.',
+        url: shareUrl,
+      })
+      return
+    }
+    await copyLink()
+  }
+
+  if (mode === 'a') return <PreferenceFlow partner="A" onComplete={prefs => { setAPrefs(prefs); setMode('share') }} />
+  if (mode === 'b' && aPrefs) return <PreferenceFlow partner="B" onComplete={prefs => { setBPrefs(prefs); setMode('results') }} />
+  if (mode === 'results' && aPrefs && bPrefs) return <Results a={aPrefs} b={bPrefs} onAdjust={() => setMode('b')} />
+  if (mode === 'share') return (
+    <main className="share-page">
+      <div className="ticket">
+        <div className="ticket-stub"><span className="brand-mark">M</span><span>SESIÓN LISTA</span></div>
+        <div className="ticket-main">
+          <div className="success-check"><Icon name="check" size={30} /></div>
+          <p className="step-kicker">Primera parte completa</p>
+          <h1>Ahora pásale el turno</h1>
+          <p>Tu selección viaja cifrada dentro del enlace. La otra persona no verá tus respuestas.</p>
+          <div className="link-box">
+            <Icon name="link" />
+            <span>{shareUrl}</span>
+            <button onClick={copyLink} aria-label="Copiar enlace">{copied ? 'Copiado' : 'Copiar'}</button>
+          </div>
+          <button className="primary-button share-button" onClick={shareLink}>
+            {copied ? 'Copiado' : navigator.share ? 'Compartir enlace' : 'Copiar enlace'}
+            <Icon name={copied ? 'check' : navigator.share ? 'arrow' : 'link'} />
+          </button>
+        </div>
+      </div>
+    </main>
+  )
+
+  return (
+    <main className="home-page">
+      <nav className="home-nav"><div className="brand-small"><span className="brand-mark">M</span><span>Media naranja</span></div><span>2 personas · 1 película</span></nav>
+      <section className="hero">
+        <div className="hero-copy">
+          <p className="step-kicker">Decidan sin discutir</p>
+          <h1>Dos gustos.<br />Una buena película.</h1>
+          <p>Cada persona elige en privado. Cruzamos sus preferencias y encontramos el plan de esta noche.</p>
+          <button className="primary-button hero-button" onClick={() => setMode('a')}>Crear sesión<Icon name="arrow" /></button>
+          <span className="privacy-note">Sin registro. Sin backend. El enlace guarda todo.</span>
+        </div>
+        <div className="hero-visual" aria-hidden="true">
+          <div className="film-strip film-one">
+            <div /><div /><div />
+          </div>
+          <div className="film-strip film-two">
+            <div /><div /><div />
+          </div>
+          <div className="match-circle"><span>Es un</span><strong>match</strong><Icon name="star" size={22} /></div>
+        </div>
+      </section>
+      <section className="how-it-works">
+        <div><span>1</span><h2>Tú eliges</h2><p>Géneros, años, puntaje y plataformas.</p></div>
+        <div><span>2</span><h2>Pasas el enlace</h2><p>Tu selección sigue siendo privada.</p></div>
+        <div><span>3</span><h2>Sale el plan</h2><p>Solo películas que funcionan para ambos.</p></div>
+      </section>
+    </main>
+  )
+}
