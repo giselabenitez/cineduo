@@ -1,13 +1,6 @@
-import { useEffect, useMemo, useState } from 'react'
-
-type Preferences = {
-  liked: number[]
-  vetoed: number[]
-  yearMin: number
-  yearMax: number
-  score: number
-  providers: number[]
-}
+import { useEffect, useMemo, useState } from 'react';
+import { createSession, listenToPreferences, savePreferences } from './lib/sessions';
+import type { Person, Preferences } from './lib/sessions';
 
 type Movie = {
   id: number
@@ -80,20 +73,6 @@ function Icon({ name, size = 20 }: { name: 'arrow' | 'link' | 'shuffle' | 'star'
     check: <path d="m5 12 4 4L19 6" />,
   }
   return <svg width={size} height={size} viewBox="0 0 24 24" fill={name === 'star' ? 'currentColor' : 'none'} stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{paths[name]}</svg>
-}
-
-function encodePreferences(value: Preferences) {
-  return btoa(encodeURIComponent(JSON.stringify(value)))
-}
-
-function decodePreferences(value: string | null): Preferences | null {
-  if (!value) return null
-  try {
-    const parsed = JSON.parse(decodeURIComponent(atob(value)))
-    return { ...initialPreferences, ...parsed }
-  } catch {
-    return null
-  }
 }
 
 function Progress({ step, partner }: { step: number; partner: 'A' | 'B' }) {
@@ -372,13 +351,42 @@ function Results({ a, b, onAdjust }: { a: Preferences; b: Preferences; onAdjust:
 }
 
 export default function App() {
-  const shared = useMemo(() => decodePreferences(new URLSearchParams(window.location.search).get('match')), [])
-  const [mode, setMode] = useState<'home' | 'a' | 'share' | 'b' | 'results'>(shared ? 'b' : 'home')
-  const [aPrefs, setAPrefs] = useState<Preferences | null>(shared)
-  const [bPrefs, setBPrefs] = useState<Preferences | null>(null)
+  const initialSessionId = useMemo(() => new URLSearchParams(window.location.search).get('s'), [])
+  const [sessionId, setSessionId] = useState<string | null>(initialSessionId)
+  const [role, setRole] = useState<Person | null>(initialSessionId ? 'B' : null)
+  const [mode, setMode] = useState<'home' | 'a' | 'share' | 'b' | 'waiting' | 'results'>(initialSessionId ? 'b' : 'home')
+  const [saved, setSaved] = useState<Partial<Record<Person, Preferences>>>({})
   const [copied, setCopied] = useState(false)
 
-  const shareUrl = aPrefs ? `${window.location.origin}${window.location.pathname}?match=${encodePreferences(aPrefs)}` : ''
+  useEffect(() => {
+    if (!sessionId) return
+    return listenToPreferences(sessionId, next => {
+      setSaved(prev => (JSON.stringify(prev) === JSON.stringify(next) ? prev : next))
+    })
+  }, [sessionId])
+
+  const bothReady = Boolean(saved.A && saved.B)
+  useEffect(() => {
+    if (bothReady && (mode === 'share' || mode === 'waiting')) setMode('results')
+  }, [bothReady, mode])
+
+  const handleComplete = async (person: Person, prefs: Preferences) => {
+    try {
+      let id = sessionId
+      if (!id) {
+        id = await createSession()
+        setSessionId(id)
+      }
+      await savePreferences(id, person, prefs)
+      setRole(person)
+      setMode(person === 'A' ? 'share' : 'waiting')
+    } catch (error) {
+      console.error(error)
+      window.alert('No pudimos guardar tus respuestas. Inténtalo de nuevo.')
+    }
+  }
+
+  const shareUrl = sessionId ? `${window.location.origin}${window.location.pathname}?s=${sessionId}` : ''
   const copyLink = async () => {
     await navigator.clipboard.writeText(shareUrl)
     setCopied(true)
@@ -396,9 +404,16 @@ export default function App() {
     await copyLink()
   }
 
-  if (mode === 'a') return <PreferenceFlow partner="A" onComplete={prefs => { setAPrefs(prefs); setMode('share') }} />
-  if (mode === 'b' && aPrefs) return <PreferenceFlow partner="B" onComplete={prefs => { setBPrefs(prefs); setMode('results') }} />
-  if (mode === 'results' && aPrefs && bPrefs) return <Results a={aPrefs} b={bPrefs} onAdjust={() => setMode('b')} />
+  if (mode === 'a') return <PreferenceFlow partner="A" initial={saved.A} onComplete={prefs => handleComplete('A', prefs)} />
+  if (mode === 'b' && sessionId) return <PreferenceFlow partner="B" initial={saved.B} onComplete={prefs => handleComplete('B', prefs)} />
+  if (mode === 'waiting') return (
+    <main className="loading-page">
+      <div className="reel-loader"><span /><span /><span /></div>
+      <h1>Cruzando gustos…</h1>
+      <p>Un segundo, estamos juntando las dos selecciones.</p>
+    </main>
+  )
+  if (mode === 'results' && saved.A && saved.B) return <Results a={saved.A} b={saved.B} onAdjust={() => setMode(role === 'A' ? 'a' : 'b')} />
   if (mode === 'share') return (
     <main className="share-page">
       <div className="ticket">
@@ -407,7 +422,7 @@ export default function App() {
           <div className="success-check"><Icon name="check" size={30} /></div>
           <p className="step-kicker">Primera parte completa</p>
           <h1>Ahora pásale el turno</h1>
-          <p>Tu selección viaja cifrada dentro del enlace. La otra persona no verá tus respuestas.</p>
+          <p>Tus respuestas quedan guardadas en la sesión y el enlace solo lleva su código. La otra persona no verá tus respuestas, solo el resultado.</p>
           <div className="link-box">
             <Icon name="link" />
             <span>{shareUrl}</span>
@@ -417,6 +432,7 @@ export default function App() {
             {copied ? 'Copiado' : navigator.share ? 'Compartir enlace' : 'Copiar enlace'}
             <Icon name={copied ? 'check' : navigator.share ? 'arrow' : 'link'} />
           </button>
+          <p className="small-note">Cuando la otra persona termine, el resultado aparece acá solo.</p>
         </div>
       </div>
     </main>
@@ -431,15 +447,11 @@ export default function App() {
           <h1>Dos gustos.<br />Una buena película.</h1>
           <p>Cada persona elige en privado. Cruzamos sus preferencias y encontramos el plan de esta noche.</p>
           <button className="primary-button hero-button" onClick={() => setMode('a')}>Crear sesión<Icon name="arrow" /></button>
-          <span className="privacy-note">Sin registro. Sin backend. El enlace guarda todo.</span>
+          <span className="privacy-note">Sin registro. Cada uno elige desde su celular.</span>
         </div>
         <div className="hero-visual" aria-hidden="true">
-          <div className="film-strip film-one">
-            <div /><div /><div />
-          </div>
-          <div className="film-strip film-two">
-            <div /><div /><div />
-          </div>
+          <div className="film-strip film-one"><div /><div /><div /></div>
+          <div className="film-strip film-two"><div /><div /><div /></div>
           <div className="match-circle"><span>Es un</span><strong>match</strong><Icon name="star" size={22} /></div>
         </div>
       </section>
