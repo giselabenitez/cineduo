@@ -1,6 +1,9 @@
 import { useEffect, useMemo, useState } from 'react';
-import { createSession, listenToPreferences, resetSession, savePreferences } from './lib/sessions';
-import type { Person, Preferences } from './lib/sessions';
+import {
+  createSession, listenToPreferences, listenToVotes, resetSession,
+  resetVotes, savePreferences, saveVotes, sessionExists,
+} from './lib/sessions'
+import type { Person, Preferences } from './lib/sessions'
 
 type Movie = {
   id: number
@@ -379,25 +382,79 @@ const withTimeout = <T,>(promise: Promise<T>, ms = 8000) =>
     new Promise<T>((_, reject) => setTimeout(() => reject(new Error('timeout')), ms)),
   ]);
 
+type Mode = 'loading' | 'home' | 'a' | 'share' | 'b' | 'waiting' | 'results'
+type SessionStatus = 'none' | 'checking' | 'ok' | 'missing' | 'error'
+
+const ROLES_KEY = 'cineduo:roles'
+
+function readRoles(): Record<string, Person> {
+  try {
+    return JSON.parse(localStorage.getItem(ROLES_KEY) ?? '{}')
+  } catch {
+    return {}
+  }
+}
+
+function saveRole(sessionId: string, role: Person) {
+  try {
+    localStorage.setItem(ROLES_KEY, JSON.stringify({ ...readRoles(), [sessionId]: role }))
+  } catch {
+    // storage bloqueado (modo privado, por ejemplo): la app sigue funcionando
+  }
+}
+
 export default function App() {
   const initialSessionId = useMemo(() => new URLSearchParams(window.location.search).get('s'), [])
   const [sessionId, setSessionId] = useState<string | null>(initialSessionId)
-  const [role, setRole] = useState<Person | null>(initialSessionId ? 'B' : null)
-  const [mode, setMode] = useState<'home' | 'a' | 'share' | 'b' | 'waiting' | 'results'>(initialSessionId ? 'b' : 'home')
+  const [sessionStatus, setSessionStatus] = useState<SessionStatus>(initialSessionId ? 'checking' : 'none')
+  const [role, setRole] = useState<Person | null>(() => (initialSessionId ? (readRoles()[initialSessionId] ?? 'B') : null))
+  const [mode, setMode] = useState<Mode>(initialSessionId ? 'loading' : 'home')
   const [saved, setSaved] = useState<Partial<Record<Person, Preferences>>>({})
+  const [votes, setVotes] = useState<Partial<Record<Person, number[]>>>({})
+  const [loaded, setLoaded] = useState(false)
   const [copied, setCopied] = useState(false)
 
+  // 1. Verifica que la sesión del enlace exista
   useEffect(() => {
-    if (!sessionId) return
-    return listenToPreferences(sessionId, next => {
-      setSaved(prev => (JSON.stringify(prev) === JSON.stringify(next) ? prev : next))
-    })
-  }, [sessionId])
+    if (!initialSessionId) return
+    let cancelled = false
+    withTimeout(sessionExists(initialSessionId))
+      .then(exists => { if (!cancelled) setSessionStatus(exists ? 'ok' : 'missing') })
+      .catch(() => { if (!cancelled) setSessionStatus('error') })
+    return () => { cancelled = true }
+  }, [initialSessionId])
 
+  // 2. Escucha en vivo preferencias y votos
+  useEffect(() => {
+    if (!sessionId || sessionStatus !== 'ok') return
+    const stopPrefs = listenToPreferences(sessionId, next => {
+      setSaved(prev => (JSON.stringify(prev) === JSON.stringify(next) ? prev : next))
+      setLoaded(true)
+    })
+    const stopVotes = listenToVotes(sessionId, next => {
+      setVotes(prev => (JSON.stringify(prev) === JSON.stringify(next) ? prev : next))
+    })
+    return () => { stopPrefs(); stopVotes() }
+  }, [sessionId, sessionStatus])
+
+  // 3. Al volver a una sesión, retoma donde estaba
+  useEffect(() => {
+    if (mode !== 'loading' || sessionStatus !== 'ok' || !loaded || !role) return
+    if (saved.A && saved.B) setMode('results')
+    else if (saved[role]) setMode(role === 'A' ? 'share' : 'waiting')
+    else setMode(role === 'A' ? 'a' : 'b')
+  }, [mode, sessionStatus, loaded, role, saved])
+
+  // 4. Cuando están las dos selecciones, pasa a resultados
   const bothReady = Boolean(saved.A && saved.B)
   useEffect(() => {
     if (bothReady && (mode === 'share' || mode === 'waiting')) setMode('results')
   }, [bothReady, mode])
+
+  // 5. Si se reinicia la sesión, cada uno vuelve a su pantalla de elección
+  useEffect(() => {
+    if (mode === 'results' && !bothReady) setMode(role === 'A' ? 'a' : 'b')
+  }, [mode, bothReady, role])
 
   const handleComplete = async (person: Person, prefs: Preferences) => {
     try {
@@ -405,8 +462,13 @@ export default function App() {
       if (!id) {
         id = await withTimeout(createSession())
         setSessionId(id)
+        setSessionStatus('ok')
+        window.history.replaceState(null, '', `${window.location.pathname}?s=${id}`)
       }
+      const isEdit = Boolean(saved[person])
       await withTimeout(savePreferences(id, person, prefs))
+      if (isEdit) await withTimeout(resetVotes(id))
+      saveRole(id, person)
       setRole(person)
       setMode(person === 'A' ? 'share' : 'waiting')
     } catch (error) {
@@ -426,9 +488,25 @@ export default function App() {
     }
   }
 
-  useEffect(() => {
-    if (mode === 'results' && !bothReady) setMode(role === 'A' ? 'a' : 'b')
-  }, [mode, bothReady, role])
+  const handleSubmitVotes = async (ids: number[]) => {
+    if (!sessionId || !role) return
+    try {
+      await withTimeout(saveVotes(sessionId, role, ids))
+    } catch (error) {
+      console.error(error)
+      window.alert('No pudimos guardar tu voto. Inténtalo de nuevo.')
+    }
+  }
+
+  const handleResetVotes = async () => {
+    if (!sessionId) return
+    try {
+      await withTimeout(resetVotes(sessionId))
+    } catch (error) {
+      console.error(error)
+      window.alert('No pudimos reiniciar la votación. Inténtalo de nuevo.')
+    }
+  }
 
   const shareUrl = sessionId ? `${window.location.origin}${window.location.pathname}?s=${sessionId}` : ''
   const copyLink = async () => {
@@ -448,6 +526,30 @@ export default function App() {
     await copyLink()
   }
 
+  if (sessionStatus === 'missing') return (
+    <main className="status-page">
+      <div className="status-icon">!</div>
+      <p className="step-kicker">Sesión no encontrada</p>
+      <h1>Este enlace ya no sirve</h1>
+      <p>La sesión no existe o el enlace está incompleto. Pide uno nuevo o crea otra sesión.</p>
+      <button className="primary-button" onClick={() => window.location.assign(window.location.pathname)}>Crear una sesión nueva<Icon name="arrow" /></button>
+    </main>
+  )
+  if (sessionStatus === 'error') return (
+    <main className="status-page">
+      <div className="status-icon">!</div>
+      <p className="step-kicker">Sin conexión</p>
+      <h1>No pudimos abrir la sesión</h1>
+      <p>Revisa tu conexión e inténtalo de nuevo.</p>
+      <button className="primary-button" onClick={() => window.location.reload()}>Reintentar<Icon name="arrow" /></button>
+    </main>
+  )
+  if (mode === 'loading') return (
+    <main className="loading-page">
+      <div className="reel-loader"><span /><span /><span /></div>
+      <h1>Abriendo la sesión…</h1>
+    </main>
+  )
   if (mode === 'a') return <PreferenceFlow partner="A" initial={saved.A} onComplete={prefs => handleComplete('A', prefs)} />
   if (mode === 'b' && sessionId) return <PreferenceFlow partner="B" initial={saved.B} onComplete={prefs => handleComplete('B', prefs)} />
   if (mode === 'waiting') return (
@@ -457,7 +559,18 @@ export default function App() {
       <p>Un segundo, estamos juntando las dos selecciones.</p>
     </main>
   )
-  if (mode === 'results' && saved.A && saved.B) return <Results a={saved.A} b={saved.B} onAdjust={() => setMode(role === 'A' ? 'a' : 'b')} onRestart={() => setMode('a')} />
+  if (mode === 'results' && saved.A && saved.B) return (
+    <Results
+      a={saved.A}
+      b={saved.B}
+      role={role}
+      votes={votes}
+      onAdjust={() => setMode(role === 'A' ? 'a' : 'b')}
+      onRestart={handleRestart}
+      onSubmitVotes={handleSubmitVotes}
+      onResetVotes={handleResetVotes}
+    />
+  )
   if (mode === 'share') return (
     <main className="share-page">
       <div className="ticket">
