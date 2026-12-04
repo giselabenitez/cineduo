@@ -350,6 +350,12 @@ function Results({ a, b, onAdjust }: { a: Preferences; b: Preferences; onAdjust:
   )
 }
 
+const withTimeout = <T,>(promise: Promise<T>, ms = 8000) =>
+  Promise.race([
+    promise,
+    new Promise<T>((_, reject) => setTimeout(() => reject(new Error('timeout')), ms)),
+  ]);
+
 export default function App() {
   const initialSessionId = useMemo(() => new URLSearchParams(window.location.search).get('s'), [])
   const [sessionId, setSessionId] = useState<string | null>(initialSessionId)
@@ -374,10 +380,10 @@ export default function App() {
     try {
       let id = sessionId
       if (!id) {
-        id = await createSession()
+        id = await withTimeout(createSession())
         setSessionId(id)
       }
-      await savePreferences(id, person, prefs)
+      await withTimeout(savePreferences(id, person, prefs))
       setRole(person)
       setMode(person === 'A' ? 'share' : 'waiting')
     } catch (error) {
