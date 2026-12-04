@@ -1,4 +1,4 @@
-import { collection, doc, onSnapshot, serverTimestamp, setDoc } from "firebase/firestore";
+import { collection, deleteDoc, doc, onSnapshot, serverTimestamp, setDoc } from "firebase/firestore";
 import { db } from "./firebase";
 
 export type Person = "A" | "B";
@@ -10,6 +10,7 @@ export type Preferences = {
     yearMax: number;
     score: number;
     providers: number[];
+    scoreMax: number;
 };
 
 export async function createSession(): Promise<string> {
@@ -31,10 +32,19 @@ export function listenToPreferences(
         (snap) => {
             const result: Partial<Record<Person, Preferences>> = {};
             snap.forEach((d) => {
-                result[d.id as Person] = d.data() as Preferences;
+                const data = d.data() as Partial<Preferences>;
+                result[d.id as Person] = { ...(data as Preferences), scoreMax: data.scoreMax ?? 10 };
             });
             onChange(result);
         },
         (error) => console.error("Error escuchando la sesión:", error)
+    );
+}
+
+export function resetSession(sessionId: string) {
+    return Promise.all(
+        (["A", "B"] as Person[]).map((p) =>
+            deleteDoc(doc(db, "sessions", sessionId, "preferences", p))
+        )
     );
 }

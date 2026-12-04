@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { createSession, listenToPreferences, savePreferences } from './lib/sessions';
+import { createSession, listenToPreferences, resetSession, savePreferences } from './lib/sessions';
 import type { Person, Preferences } from './lib/sessions';
 
 type Movie = {
@@ -59,11 +59,12 @@ const initialPreferences: Preferences = {
   yearMax: new Date().getFullYear(),
   score: 6,
   providers: [],
+  scoreMax: 10
 }
 
 const steps = ['Géneros', 'Vetos', 'Años', 'Puntaje', 'Plataformas']
 
-function Icon({ name, size = 20 }: { name: 'arrow' | 'link' | 'shuffle' | 'star' | 'check' | 'back'; size?: number }) {
+function Icon({ name, size = 20 }: { name: 'arrow' | 'link' | 'shuffle' | 'star' | 'check' | 'back' | 'duo'; size?: number }) {
   const paths = {
     arrow: <><path d="M5 12h14M13 6l6 6-6 6" /></>,
     back: <><path d="M19 12H5M11 18l-6-6 6-6" /></>,
@@ -71,6 +72,7 @@ function Icon({ name, size = 20 }: { name: 'arrow' | 'link' | 'shuffle' | 'star'
     shuffle: <><path d="M16 3h5v5M4 20l16-16M21 16v5h-5M15 15l5 5M4 4l5 5" /></>,
     star: <path d="m12 2 3 6.1 6.7 1-4.8 4.7 1.1 6.7-6-3.2-6 3.2 1.1-6.7-4.8-4.7 6.7-1L12 2Z" />,
     check: <path d="m5 12 4 4L19 6" />,
+    duo: <><circle cx="9" cy="12" r="5.5" /><circle cx="15" cy="12" r="5.5" /></>,
   }
   return <svg width={size} height={size} viewBox="0 0 24 24" fill={name === 'star' ? 'currentColor' : 'none'} stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{paths[name]}</svg>
 }
@@ -78,7 +80,7 @@ function Icon({ name, size = 20 }: { name: 'arrow' | 'link' | 'shuffle' | 'star'
 function Progress({ step, partner }: { step: number; partner: 'A' | 'B' }) {
   return (
     <header className="progress-wrap">
-      <div className="brand-small"><span className="brand-mark">M</span><span>Media naranja</span></div>
+      <div className="brand-small"><span className="brand-mark"><Icon name="duo" size={20} /></span><span>Cineduo</span></div>
       <div className="progress-meta"><span>Persona {partner}</span><span>{step + 1} de {steps.length}</span></div>
       <div className="progress-track"><span style={{ width: `${((step + 1) / steps.length) * 100}%` }} /></div>
     </header>
@@ -161,11 +163,17 @@ function PreferenceFlow({ partner, initial, onComplete }: { partner: 'A' | 'B'; 
         </>}
         {step === 3 && <>
           <p className="step-kicker">El listón</p>
-          <h1>¿Puntaje mínimo?</h1>
-          <p className="step-copy">Usaremos el puntaje mínimo más exigente de los dos.</p>
-          <div className="score-display"><Icon name="star" size={28} /><strong>{prefs.score.toFixed(1)}</strong><span>/ 10</span></div>
-          <input className="single-range" aria-label="Puntaje mínimo" type="range" min="0" max="10" step=".5" value={prefs.score} onChange={e => setPrefs({ ...prefs, score: Number(e.target.value) })} />
-          <div className="range-ends"><span>Cualquiera</span><span>Obra maestra</span></div>
+          <h1>¿Qué puntaje buscas?</h1>
+          <p className="step-copy">Usaremos el rango que tengan en común.</p>
+          <div className="range-values"><strong>{prefs.score.toFixed(1)}</strong><span>hasta</span><strong>{prefs.scoreMax.toFixed(1)}</strong></div>
+          <div className="dual-range">
+            <div className="range-line" />
+            <div className="range-fill" style={{ left: `${(prefs.score / 10) * 100}%`, right: `${100 - (prefs.scoreMax / 10) * 100}%` }} />
+            <input aria-label="Puntaje mínimo" type="range" min="0" max="10" step=".5" value={prefs.score} onChange={e => setPrefs({ ...prefs, score: Math.min(Number(e.target.value), prefs.scoreMax - 0.5) })} />
+            <input aria-label="Puntaje máximo" type="range" min="0" max="10" step=".5" value={prefs.scoreMax} onChange={e => setPrefs({ ...prefs, scoreMax: Math.max(Number(e.target.value), prefs.score + 0.5) })} />
+          </div>
+          <div className="range-ends"><span>0</span><span>10</span></div>
+          <p className="small-note">Un máximo más bajo deja afuera a las más aclamadas.</p>
         </>}
         {step === 4 && <>
           <p className="step-kicker">Dónde verla</p>
@@ -215,7 +223,7 @@ function MovieCard({ movie, position, featured }: { movie: Movie; position: numb
   )
 }
 
-function Results({ a, b, onAdjust }: { a: Preferences; b: Preferences; onAdjust: () => void }) {
+function Results({ a, b, onAdjust, onRestart }: { a: Preferences; b: Preferences; onAdjust: () => void; onRestart: () => void }) {
   const [movies, setMovies] = useState<Movie[]>([])
   const [loading, setLoading] = useState(true)
   const [apiError, setApiError] = useState('')
@@ -240,11 +248,13 @@ function Results({ a, b, onAdjust }: { a: Preferences; b: Preferences; onAdjust:
       score: Math.max(a.score, b.score),
       providers,
       providerConflict: Boolean(aProviders && bProviders && providers.length === 0),
+      scoreMax: Math.min(a.scoreMax, b.scoreMax),
+      scoreConflict: Math.max(a.score, b.score) > Math.min(a.scoreMax, b.scoreMax),
     }
   }, [a, b])
 
   useEffect(() => {
-    if (combined.yearMin > combined.yearMax || combined.providerConflict) { setLoading(false); return }
+    if (combined.yearMin > combined.yearMax || combined.providerConflict || combined.scoreConflict) { setLoading(false); return }
     setLoading(true)
     setApiError('')
     setSurprise(null)
@@ -264,6 +274,7 @@ function Results({ a, b, onAdjust }: { a: Preferences; b: Preferences; onAdjust:
       'primary_release_date.lte': `${combined.yearMax}-12-31`,
       'vote_average.gte': String(combined.score),
       'vote_count.gte': '100',
+      'vote_average.lte': String(combined.scoreMax),
       with_genres: combined.liked.join('|'),
       without_genres: combined.vetoed.join(','),
       include_adult: 'false',
@@ -294,9 +305,19 @@ function Results({ a, b, onAdjust }: { a: Preferences; b: Preferences; onAdjust:
     <main className="status-page">
       <div className="status-icon">!</div>
       <p className="step-kicker">Los años no coinciden</p>
-      <h1>Vuestras épocas no se cruzan</h1>
+      <h1>Sus épocas no se cruzan</h1>
       <p>La persona A eligió {a.yearMin}–{a.yearMax} y tú {b.yearMin}–{b.yearMax}. Ajusta tu rango para que compartan al menos un año.</p>
       <button className="primary-button" onClick={onAdjust}>Ajustar mis años<Icon name="arrow" /></button>
+    </main>
+  )
+
+  if (combined.scoreConflict) return (
+    <main className="status-page">
+      <div className="status-icon">!</div>
+      <p className="step-kicker">Los puntajes no coinciden</p>
+      <h1>Sus gustos no se cruzan</h1>
+      <p>La persona A eligió {a.score}–{a.scoreMax} y tú {b.score}–{b.scoreMax}. Ajusta tu rango para que compartan al menos un punto.</p>
+      <button className="primary-button" onClick={onAdjust}>Ajustar puntaje<Icon name="arrow" /></button>
     </main>
   )
 
@@ -315,7 +336,7 @@ function Results({ a, b, onAdjust }: { a: Preferences; b: Preferences; onAdjust:
   return (
     <main className="results-page">
       <header className="results-header">
-        <div className="brand-small"><span className="brand-mark">M</span><span>Media naranja</span></div>
+        <div className="brand-small"><span className="brand-mark"><Icon name="duo" size={20} /></span><span>Cineduo</span></div>
         <p className="step-kicker">Ya hay plan</p>
         <h1>{movies.length ? `${movies.length} películas encajan` : 'Ninguna encaja todavía'}</h1>
         <p>{movies.length ? `Entre ${combined.yearMin} y ${combined.yearMax}, con ${combined.score.toFixed(1)} o más.` : 'Los filtros juntos han quedado demasiado estrechos.'}</p>
@@ -341,7 +362,9 @@ function Results({ a, b, onAdjust }: { a: Preferences; b: Preferences; onAdjust:
           {surprise ? <MovieCard movie={surprise} position={movies.indexOf(surprise) + 1} featured /> : movies.slice(0, count).map((movie, index) => <MovieCard key={movie.id} movie={movie} position={index + 1} />)}
         </section>
       </>}
-
+      <div className="restart-wrap">
+        <button className="secondary-button" onClick={onRestart}>Empezar de nuevo</button>
+      </div>
       <footer className="tmdb-credit">
         <div className="tmdb-logo">TMDB</div>
         <p>Este producto utiliza la API de TMDB, pero no está respaldado ni certificado por TMDB.</p>
@@ -392,6 +415,21 @@ export default function App() {
     }
   }
 
+  const handleRestart = async () => {
+    if (!sessionId) return
+    if (!window.confirm('Se borran las respuestas de los dos y cada uno vuelve a elegir. ¿Seguimos?')) return
+    try {
+      await withTimeout(resetSession(sessionId))
+    } catch (error) {
+      console.error(error)
+      window.alert('No pudimos reiniciar la sesión. Inténtalo de nuevo.')
+    }
+  }
+
+  useEffect(() => {
+    if (mode === 'results' && !bothReady) setMode(role === 'A' ? 'a' : 'b')
+  }, [mode, bothReady, role])
+
   const shareUrl = sessionId ? `${window.location.origin}${window.location.pathname}?s=${sessionId}` : ''
   const copyLink = async () => {
     await navigator.clipboard.writeText(shareUrl)
@@ -419,11 +457,11 @@ export default function App() {
       <p>Un segundo, estamos juntando las dos selecciones.</p>
     </main>
   )
-  if (mode === 'results' && saved.A && saved.B) return <Results a={saved.A} b={saved.B} onAdjust={() => setMode(role === 'A' ? 'a' : 'b')} />
+  if (mode === 'results' && saved.A && saved.B) return <Results a={saved.A} b={saved.B} onAdjust={() => setMode(role === 'A' ? 'a' : 'b')} onRestart={() => setMode('a')} />
   if (mode === 'share') return (
     <main className="share-page">
       <div className="ticket">
-        <div className="ticket-stub"><span className="brand-mark">M</span><span>SESIÓN LISTA</span></div>
+        <div className="ticket-stub"><span className="brand-mark"><Icon name="duo" size={20} /></span><span>SESIÓN LISTA</span></div>
         <div className="ticket-main">
           <div className="success-check"><Icon name="check" size={30} /></div>
           <p className="step-kicker">Primera parte completa</p>
@@ -446,7 +484,7 @@ export default function App() {
 
   return (
     <main className="home-page">
-      <nav className="home-nav"><div className="brand-small"><span className="brand-mark">M</span><span>Media naranja</span></div><span>2 personas · 1 película</span></nav>
+      <nav className="home-nav"><div className="brand-small"><span className="brand-mark"><Icon name="duo" size={20} /></span><span>Cineduo</span></div><span>2 personas · 1 película</span></nav>
       <section className="hero">
         <div className="hero-copy">
           <p className="step-kicker">Decidan sin discutir</p>
