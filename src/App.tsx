@@ -67,7 +67,7 @@ const initialPreferences: Preferences = {
 
 const steps = ['Géneros', 'Vetos', 'Años', 'Puntaje', 'Plataformas']
 
-function Icon({ name, size = 20 }: { name: 'arrow' | 'link' | 'shuffle' | 'star' | 'check' | 'back' | 'duo'; size?: number }) {
+function Icon({ name, size = 20, filled }: { name: 'arrow' | 'link' | 'shuffle' | 'star' | 'check' | 'back' | 'duo' | 'heart'; size?: number; filled?: boolean }) {
   const paths = {
     arrow: <><path d="M5 12h14M13 6l6 6-6 6" /></>,
     back: <><path d="M19 12H5M11 18l-6-6 6-6" /></>,
@@ -76,8 +76,10 @@ function Icon({ name, size = 20 }: { name: 'arrow' | 'link' | 'shuffle' | 'star'
     star: <path d="m12 2 3 6.1 6.7 1-4.8 4.7 1.1 6.7-6-3.2-6 3.2 1.1-6.7-4.8-4.7 6.7-1L12 2Z" />,
     check: <path d="m5 12 4 4L19 6" />,
     duo: <><circle cx="9" cy="12" r="5.5" /><circle cx="15" cy="12" r="5.5" /></>,
+    heart: <path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z" />,
+
   }
-  return <svg width={size} height={size} viewBox="0 0 24 24" fill={name === 'star' ? 'currentColor' : 'none'} stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{paths[name]}</svg>
+  return <svg width={size} height={size} viewBox="0 0 24 24" fill={name === 'star' || filled ? 'currentColor' : 'none'} stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{paths[name]}</svg>
 }
 
 function Progress({ step, partner }: { step: number; partner: 'A' | 'B' }) {
@@ -208,7 +210,10 @@ function PreferenceFlow({ partner, initial, onComplete }: { partner: 'A' | 'B'; 
   )
 }
 
-function MovieCard({ movie, position, featured }: { movie: Movie; position: number; featured?: boolean }) {
+function MovieCard({ movie, position, featured, voted, onVote, voteLocked }: {
+  movie: Movie; position: number; featured?: boolean
+  voted?: boolean; onVote?: () => void; voteLocked?: boolean
+}) {
   const genres = movie.genre_ids.map(id => GENRES.find(g => g[0] === id)?.[1]).filter(Boolean).slice(0, 3)
   return (
     <article className={`movie-card ${featured ? 'featured' : ''}`}>
@@ -221,18 +226,35 @@ function MovieCard({ movie, position, featured }: { movie: Movie; position: numb
         <div className="movie-heading"><h2>{movie.title}</h2><span className="rating"><Icon name="star" size={14} />{movie.vote_average.toFixed(1)}</span></div>
         <div className="movie-meta"><span>{movie.release_date?.slice(0, 4) || '—'}</span>{genres.map(genre => <span key={genre}>{genre}</span>)}</div>
         <p>{movie.overview || 'TMDB no dispone de una sinopsis en español para esta película.'}</p>
+        {onVote && (
+          <button className={`vote-button ${voted ? 'voted' : ''}`} onClick={onVote} disabled={voteLocked} aria-pressed={voted}>
+            <Icon name="heart" size={16} filled={voted} />{voted ? 'Me gusta' : 'Votar'}
+          </button>
+        )}
       </div>
     </article>
   )
 }
 
-function Results({ a, b, onAdjust, onRestart }: { a: Preferences; b: Preferences; onAdjust: () => void; onRestart: () => void }) {
+function Results({ a, b, role, votes, onAdjust, onRestart, onSubmitVotes, onResetVotes }: {
+  a: Preferences; b: Preferences; role: Person | null
+  votes: Partial<Record<Person, number[]>>
+  onAdjust: () => void; onRestart: () => void
+  onSubmitVotes: (ids: number[]) => void; onResetVotes: () => void
+}) {
   const [movies, setMovies] = useState<Movie[]>([])
   const [loading, setLoading] = useState(true)
   const [apiError, setApiError] = useState('')
   const [count, setCount] = useState(3)
   const [surprise, setSurprise] = useState<Movie | null>(null)
   const [region, setRegion] = useState('AR')
+  const [picked, setPicked] = useState<number[]>([])
+  const myVotes = role ? votes[role] : undefined
+  const otherVotes = role ? votes[role === 'A' ? 'B' : 'A'] : undefined
+  const bothVoted = Boolean(myVotes && otherVotes)
+  const matches = myVotes && otherVotes ? movies.filter(m => myVotes.includes(m.id) && otherVotes.includes(m.id)) : []
+  useEffect(() => { if (!myVotes) setPicked([]) }, [myVotes])
+  const togglePick = (id: number) => setPicked(cur => cur.includes(id) ? cur.filter(x => x !== id) : [...cur, id])
 
   const combined = useMemo(() => {
     const providerIds = PROVIDERS.map(([id]) => id)
@@ -355,6 +377,15 @@ function Results({ a, b, onAdjust, onRestart }: { a: Preferences; b: Preferences
       {!apiError && movies.length === 0 && <div className="empty-state"><h2>Prueben abriendo un poco el foco</h2><p>{combined.providers.length ? 'Empiecen por quitar el filtro de plataformas; suele ser el que más reduce las opciones.' : `Prueben bajando el puntaje mínimo de ${combined.score.toFixed(1)} o ampliando el rango de años.`}</p><button className="secondary-button" onClick={onAdjust}>Cambiar mis preferencias</button></div>}
 
       {movies.length > 0 && <>
+        {bothVoted && (
+          <section className="match-panel">
+            <p className="step-kicker">{matches.length === 1 ? '¡Es un match!' : matches.length > 1 ? `${matches.length} coincidencias` : 'Sin coincidencias'}</p>
+            {matches.length > 0
+              ? matches.map(m => <MovieCard key={m.id} movie={m} position={movies.indexOf(m) + 1} featured />)
+              : <p>No coincidieron en ninguna. Prueben votar de nuevo o abrir un poco los filtros.</p>}
+            <button className="secondary-button" onClick={onResetVotes}>Votar de nuevo</button>
+          </section>
+        )}
         <div className="result-tools">
           <div className="count-selector" aria-label="Cantidad de resultados">
             {[1, 3, 5, 10].map(value => <button key={value} className={count === value ? 'active' : ''} onClick={() => { setCount(value); setSurprise(null) }}>{value}</button>)}
@@ -362,8 +393,29 @@ function Results({ a, b, onAdjust, onRestart }: { a: Preferences; b: Preferences
           <button className="surprise-button" onClick={() => setSurprise(movies[Math.floor(Math.random() * movies.length)])}><Icon name="shuffle" />Sorpréndenos</button>
         </div>
         <section className="movies-list">
-          {surprise ? <MovieCard movie={surprise} position={movies.indexOf(surprise) + 1} featured /> : movies.slice(0, count).map((movie, index) => <MovieCard key={movie.id} movie={movie} position={index + 1} />)}
+          {surprise ? <MovieCard movie={surprise} position={movies.indexOf(surprise) + 1} featured /> : movies.slice(0, count).map((movie, index) => <MovieCard
+            key={movie.id}
+            movie={movie}
+            position={index + 1}
+            voted={(myVotes ?? picked).includes(movie.id)}
+            voteLocked={Boolean(myVotes)}
+            onVote={() => togglePick(movie.id)}
+          />)}
         </section>
+        {!surprise && (
+          <div className="vote-bar">
+            {myVotes ? (
+              <p>{otherVotes ? 'Los dos ya votaron.' : 'Tu voto está guardado. Esperando a la otra persona…'}</p>
+            ) : (
+              <>
+                <p>{otherVotes ? 'La otra persona ya votó.' : 'Marca las que te gustan y confirma.'}</p>
+                <button className="primary-button" onClick={() => onSubmitVotes(picked)}>
+                  {picked.length ? `Ya voté (${picked.length})` : 'Ninguna me gusta'}
+                </button>
+              </>
+            )}
+          </div>
+        )}
       </>}
       <div className="restart-wrap">
         <button className="secondary-button" onClick={onRestart}>Empezar de nuevo</button>

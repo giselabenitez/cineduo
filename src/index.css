@@ -1323,3 +1323,44 @@
 .tmdb-credit {
   margin-top: 0;
 }
+
+.vote-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 12px;
+  padding: 8px 14px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, .15);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.vote-button.voted {
+  background: #ec7363;
+  border-color: #ec7363;
+  color: #08080c;
+}
+
+.vote-button:disabled {
+  opacity: .7;
+  cursor: default;
+}
+
+.vote-bar {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 24px 0;
+}
+
+.match-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 24px 0;
+  border-bottom: 1px solid rgba(255, 255, 255, .12);
+}
