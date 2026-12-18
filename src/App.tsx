@@ -326,6 +326,10 @@ function Results({ a, b, role, votes, onAdjust, onRestart, onSubmitVotes, onRese
       .finally(() => setLoading(false))
   }, [a, b, combined, region])
 
+  useEffect(() => {
+    if (bothVoted) window.scrollTo({ top: 0, behavior: 'smooth' })
+  }, [bothVoted])
+
   if (combined.yearMin > combined.yearMax) return (
     <main className="status-page">
       <div className="status-icon">!</div>
