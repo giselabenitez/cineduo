@@ -123,7 +123,7 @@ function PreferenceFlow({ partner, initial, onComplete }: { partner: 'A' | 'B'; 
 
   const next = () => {
     if (step === 0 && (prefs.liked.length < 3 || prefs.liked.length > 5)) {
-      setError('Elige entre 3 y 5 géneros para continuar.')
+      setError('Elegí entre 3 y 5 géneros para continuar.')
       return
     }
     setError('')
@@ -137,8 +137,8 @@ function PreferenceFlow({ partner, initial, onComplete }: { partner: 'A' | 'B'; 
       <section className="step-card" key={step}>
         {step === 0 && <>
           <p className="step-kicker">Empecemos por lo bueno</p>
-          <h1>¿Qué te apetece ver?</h1>
-          <p className="step-copy">Elige de 3 a 5 géneros. No hace falta que tu pareja elija los mismos.</p>
+          <h1>¿Qué tenés ganas de ver?</h1>
+          <p className="step-copy">Elegí de 3 a 5 géneros. No hace falta que tu pareja elija los mismos.</p>
           <div className="counter">{prefs.liked.length} de 3–5 elegidos</div>
           <div className="chips">
             {GENRES.map(([id, label]) => <Chip key={id} selected={prefs.liked.includes(id)} disabled={!prefs.liked.includes(id) && prefs.liked.length === 5} onClick={() => toggle('liked', id)}>{label}</Chip>)}
@@ -146,7 +146,7 @@ function PreferenceFlow({ partner, initial, onComplete }: { partner: 'A' | 'B'; 
         </>}
         {step === 1 && <>
           <p className="step-kicker">Límites claros</p>
-          <h1>¿Qué no quieres ver?</h1>
+          <h1>¿Qué no querés ver?</h1>
           <p className="step-copy">Opcional. Si cualquiera lo veta, queda fuera de los resultados.</p>
           <div className="chips">
             {GENRES.map(([id, label]) => <Chip key={id} veto selected={prefs.vetoed.includes(id)} disabled={prefs.liked.includes(id)} onClick={() => toggle('vetoed', id)}>{label}</Chip>)}
@@ -168,7 +168,7 @@ function PreferenceFlow({ partner, initial, onComplete }: { partner: 'A' | 'B'; 
         </>}
         {step === 3 && <>
           <p className="step-kicker">El listón</p>
-          <h1>¿Qué puntaje buscas?</h1>
+          <h1>¿Qué puntaje buscás?</h1>
           <p className="step-copy">Usaremos el rango que tengan en común.</p>
           <div className="range-values"><strong>{prefs.score.toFixed(1)}</strong><span>hasta</span><strong>{prefs.scoreMax.toFixed(1)}</strong></div>
           <div className="dual-range">
@@ -182,7 +182,7 @@ function PreferenceFlow({ partner, initial, onComplete }: { partner: 'A' | 'B'; 
         </>}
         {step === 4 && <>
           <p className="step-kicker">Dónde verla</p>
-          <h1>¿Qué plataformas tienes?</h1>
+          <h1>¿Qué plataformas tenés?</h1>
           <p className="step-copy">Es opcional. Uniremos las plataformas disponibles entre ambos.</p>
           <div className="providers">
             <button className={`provider provider-all ${allProvidersSelected ? 'selected' : ''}`} onClick={toggleAllProviders}>
@@ -322,7 +322,7 @@ function Results({ a, b, role, votes, onAdjust, onRestart, onSubmitVotes, onRese
         })
         setMovies(ranked)
       })
-      .catch(() => setApiError('No pudimos conectar con TMDB. Revisa la conexión e inténtalo de nuevo.'))
+      .catch(() => setApiError('No pudimos conectar con TMDB. Revisá la conexión e intentá de nuevo.'))
       .finally(() => setLoading(false))
   }, [a, b, combined, region])
 
@@ -335,7 +335,7 @@ function Results({ a, b, role, votes, onAdjust, onRestart, onSubmitVotes, onRese
       <div className="status-icon">!</div>
       <p className="step-kicker">Los años no coinciden</p>
       <h1>Sus épocas no se cruzan</h1>
-      <p>La persona A eligió {a.yearMin}–{a.yearMax} y tú {b.yearMin}–{b.yearMax}. Ajusta tu rango para que compartan al menos un año.</p>
+      <p>La persona A eligió {a.yearMin}–{a.yearMax} y la persona B {b.yearMin}–{b.yearMax}. Ajustá tu rango para que compartan al menos un año.</p>
       <button className="primary-button" onClick={onAdjust}>Ajustar mis años<Icon name="arrow" /></button>
     </main>
   )
@@ -345,7 +345,7 @@ function Results({ a, b, role, votes, onAdjust, onRestart, onSubmitVotes, onRese
       <div className="status-icon">!</div>
       <p className="step-kicker">Los puntajes no coinciden</p>
       <h1>Sus gustos no se cruzan</h1>
-      <p>La persona A eligió {a.score}–{a.scoreMax} y tú {b.score}–{b.scoreMax}. Ajusta tu rango para que compartan al menos un punto.</p>
+      <p>La persona A eligió {a.score}–{a.scoreMax} y la persona B {b.score}–{b.scoreMax}. Ajustá tu rango para que compartan al menos un punto.</p>
       <button className="primary-button" onClick={onAdjust}>Ajustar puntaje<Icon name="arrow" /></button>
     </main>
   )
@@ -355,7 +355,7 @@ function Results({ a, b, role, votes, onAdjust, onRestart, onSubmitVotes, onRese
       <div className="status-icon">!</div>
       <p className="step-kicker">Las plataformas no coinciden</p>
       <h1>No tienen una plataforma en común</h1>
-      <p>Para encontrar películas disponibles para ambos, vuelve atrás y elige “Todas” o suma alguna plataforma compartida.</p>
+      <p>Para encontrar películas disponibles para ambos, volvé atrás y elegí “Todas” o sumá alguna plataforma compartida.</p>
       <button className="primary-button" onClick={onAdjust}>Ampliar plataformas<Icon name="arrow" /></button>
     </main>
   )
@@ -368,7 +368,7 @@ function Results({ a, b, role, votes, onAdjust, onRestart, onSubmitVotes, onRese
         <div className="brand-small"><span className="brand-mark"><Icon name="duo" size={20} /></span><span>Cineduo</span></div>
         <p className="step-kicker">Ya hay plan</p>
         <h1>{movies.length ? `${movies.length} películas encajan` : 'Ninguna encaja todavía'}</h1>
-        <p>{movies.length ? `Entre ${combined.yearMin} y ${combined.yearMax}, con ${combined.score.toFixed(1)} o más.` : 'Los filtros juntos han quedado demasiado estrechos.'}</p>
+        <p>{movies.length ? `Entre ${combined.yearMin} y ${combined.yearMax}, con ${combined.score.toFixed(1)} o más.` : 'Los filtros juntos quedaron demasiado estrechos.'}</p>
         <label className="region-selector header-region-selector">
           <span>Disponibilidad en</span>
           <select value={region} onChange={event => setRegion(event.target.value)} aria-label="País para disponibilidad de streaming">
@@ -394,7 +394,7 @@ function Results({ a, b, role, votes, onAdjust, onRestart, onSubmitVotes, onRese
           <div className="count-selector" aria-label="Cantidad de resultados">
             {[1, 3, 5, 10].map(value => <button key={value} className={count === value ? 'active' : ''} onClick={() => { setCount(value); setSurprise(null) }}>{value}</button>)}
           </div>
-          <button className="surprise-button" onClick={() => setSurprise(movies[Math.floor(Math.random() * movies.length)])}><Icon name="shuffle" />Sorpréndenos</button>
+          <button className="surprise-button" onClick={() => setSurprise(movies[Math.floor(Math.random() * movies.length)])}><Icon name="shuffle" />Sorprendenos</button>
         </div>
         <section className="movies-list">
           {surprise ? <MovieCard movie={surprise} position={movies.indexOf(surprise) + 1} featured /> : movies.slice(0, count).map((movie, index) => <MovieCard
@@ -412,7 +412,7 @@ function Results({ a, b, role, votes, onAdjust, onRestart, onSubmitVotes, onRese
               <p>{otherVotes ? 'Los dos ya votaron.' : 'Tu voto está guardado. Esperando a la otra persona…'}</p>
             ) : (
               <>
-                <p>{otherVotes ? 'La otra persona ya votó.' : 'Marca las que te gustan y confirma.'}</p>
+                <p>{otherVotes ? 'La otra persona ya votó.' : 'Marcá las que te gustan y confirmá.'}</p>
                 <button className="primary-button" onClick={() => onSubmitVotes(picked)}>
                   {picked.length ? `Ya voté (${picked.length})` : 'Ninguna me gusta'}
                 </button>
@@ -529,7 +529,7 @@ export default function App() {
       setMode(person === 'A' ? 'share' : 'waiting')
     } catch (error) {
       console.error(error)
-      window.alert('No pudimos guardar tus respuestas. Inténtalo de nuevo.')
+      window.alert('No pudimos guardar tus respuestas. Intentá de nuevo.')
     }
   }
 
@@ -540,7 +540,7 @@ export default function App() {
       await withTimeout(resetSession(sessionId))
     } catch (error) {
       console.error(error)
-      window.alert('No pudimos reiniciar la sesión. Inténtalo de nuevo.')
+      window.alert('No pudimos reiniciar la sesión. Intentá de nuevo.')
     }
   }
 
@@ -550,7 +550,7 @@ export default function App() {
       await withTimeout(saveVotes(sessionId, role, ids))
     } catch (error) {
       console.error(error)
-      window.alert('No pudimos guardar tu voto. Inténtalo de nuevo.')
+      window.alert('No pudimos guardar tu voto. Intentá de nuevo.')
     }
   }
 
@@ -560,7 +560,7 @@ export default function App() {
       await withTimeout(resetVotes(sessionId))
     } catch (error) {
       console.error(error)
-      window.alert('No pudimos reiniciar la votación. Inténtalo de nuevo.')
+      window.alert('No pudimos reiniciar la votación. Intentá de nuevo.')
     }
   }
 
@@ -573,8 +573,8 @@ export default function App() {
   const shareLink = async () => {
     if (navigator.share) {
       await navigator.share({
-        title: 'Elige peli conmigo',
-        text: 'He elegido mis preferencias. Ahora te toca a ti.',
+        title: 'Elegí peli conmigo',
+        text: 'Ya elegí mis preferencias. Ahora te toca a vos.',
         url: shareUrl,
       })
       return
@@ -587,7 +587,7 @@ export default function App() {
       <div className="status-icon">!</div>
       <p className="step-kicker">Sesión no encontrada</p>
       <h1>Este enlace ya no sirve</h1>
-      <p>La sesión no existe o el enlace está incompleto. Pide uno nuevo o crea otra sesión.</p>
+      <p>La sesión no existe o el enlace está incompleto. Pedí uno nuevo o creá otra sesión.</p>
       <button className="primary-button" onClick={() => window.location.assign(window.location.pathname)}>Crear una sesión nueva<Icon name="arrow" /></button>
     </main>
   )
@@ -596,7 +596,7 @@ export default function App() {
       <div className="status-icon">!</div>
       <p className="step-kicker">Sin conexión</p>
       <h1>No pudimos abrir la sesión</h1>
-      <p>Revisa tu conexión e inténtalo de nuevo.</p>
+      <p>Revisá la conexión e intentá de nuevo.</p>
       <button className="primary-button" onClick={() => window.location.reload()}>Reintentar<Icon name="arrow" /></button>
     </main>
   )
@@ -634,7 +634,7 @@ export default function App() {
         <div className="ticket-main">
           <div className="success-check"><Icon name="check" size={30} /></div>
           <p className="step-kicker">Primera parte completa</p>
-          <h1>Ahora pásale el turno</h1>
+          <h1>Ahora pasale el turno</h1>
           <p>Tus respuestas quedan guardadas en la sesión y el enlace solo lleva su código. La otra persona no verá tus respuestas, solo el resultado.</p>
           <div className="link-box">
             <Icon name="link" />
@@ -669,8 +669,8 @@ export default function App() {
         </div>
       </section>
       <section className="how-it-works">
-        <div><span>1</span><h2>Tú eliges</h2><p>Géneros, años, puntaje y plataformas.</p></div>
-        <div><span>2</span><h2>Pasas el enlace</h2><p>Tu selección sigue siendo privada.</p></div>
+        <div><span>1</span><h2>Vos elegís</h2><p>Géneros, años, puntaje y plataformas.</p></div>
+        <div><span>2</span><h2>Pasás el enlace</h2><p>Tu selección sigue siendo privada.</p></div>
         <div><span>3</span><h2>Sale el plan</h2><p>Solo películas que funcionan para ambos.</p></div>
       </section>
     </main>
